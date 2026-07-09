@@ -140,6 +140,21 @@ Output: a `v2-rebase` branch in the fork that becomes the basis for all PRs.
 This also de-risks the fork itself: staying on 1.4 while upstream ships 2.x
 compounds the merge debt monthly.
 
+**Measured difficulty (from diffing published npm tarballs, v1.4.0 vs
+v2.1.1 — see appendix): days, not weeks.** The v2 migration changed the
+*transport* (Expo → Turbo Modules), not the module API: the iOS native
+method surface is essentially identical to what our bridge already types,
+and v2's seam is cleaner than v1.4's — all business logic now reaches
+native through a single Promise-based `getNativeVoltra()` accessor, which
+is exactly the shape our adapter produces. Real churn in the files we
+vendor is ~85 lines (iOS) and ~520 lines (Android, incl. ~8 new
+ongoing-notification/widget methods to add to the Kotlin Lynx module). Our
+native rendering copies carry zero local patches (verified byte-identical
+to v1.4), so re-syncing to v2.1.1 is a wholesale re-copy regardless of
+upstream churn. Out of scope for the rebase: v2.1's experimental Dynamic
+Widgets (coupled to upstream's new `compiler`/`metro` packages — a
+separate research project on Lynx).
+
 ### Phase 2 — The PR stack (each lands independently, ordered by dependency)
 
 **PR 1 — `refactor(client): host-agnostic client core`.**
@@ -227,3 +242,18 @@ gracefully — only the destination changes:
        the PR 1 design and post it on the issue thread for early feedback.
 4. [ ] Slim the fork's public-facing README to clarify the fork targets
        v1.4.0 until the rebase lands (avoids confusing early adopters).
+
+---
+
+## Appendix: measured v1.4.0 → v2.1.1 deltas (npm tarball diffs, 2026-07-09)
+
+| Layer | Delta | Impact on port |
+|---|---|---|
+| Layer 0 (`core`/`ios`/`android`) | Payload protocol explicitly unchanged (release notes: same payload decodes on old and new) | Version bump |
+| `ios-client` JS src | 13 files, +253/−93 — of which +169 are two new files we don't vendor (`native/NativeVoltra.ts` Turbo spec, `VoltraRNNativeComponent.ts`). Business-logic churn ≈ 85 lines | Re-vendor diffs; hours |
+| `android-client` JS src | 15 files, +254/−269; new APIs: notification capabilities/status, `openAndroidNotificationSettings`, `requestPinGlanceAppWidget`, `getActiveWidgets`, `setWidgetConfiguration` | Re-vendor + add ~8 methods to `VoltraLynxModule.kt` and the adapter |
+| Native seam | v1.4: Expo `requireNativeModule` DSL → v2: `getNativeVoltra(): Spec` (Promise-based Turbo spec, 2-line `VoltraModule.ts`) | Cleaner than v1.4; our adapter conforms to `Spec` directly |
+| iOS native (`ios/`) | 52 files, +1975/−824; RN coupling confined to ~6 glue files (`NativeVoltra.h/.mm`, `VoltraViewComponentView.h/.mm`, `VoltraModule.swift`, `VoltraModuleImpl.swift`); service classes we delegate to all survive | Re-copy wholesale (our copies verified byte-identical to v1.4, zero local patches); exclude the RN glue files as before |
+| Android native (`android/`) | 48 files, +3054/−1154 | Same wholesale re-copy |
+| Sync-return methods | v2 has more sync queries (`isHeadless`, notification status/capabilities) | Verify Lynx Android sync module calls; else cached-state fallback (already designed in bridge) |
+| Dynamic Widgets (v2.1, experimental) | Renders in native-side JS VM; coupled to new `compiler`/`metro` packages | Out of rebase scope; Lynx equivalent = separate investigation |
